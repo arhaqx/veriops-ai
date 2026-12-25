@@ -1,0 +1,241 @@
+{
+  "name": "VeriOps 01 - Intake & Multi-Agent Orchestrator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "veriops-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-intake",
+      "name": "Webhook Intake (Email / Form / Telegram)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/api/v1/intake",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"sender_email\": $json.body.sender_email || \"billing@kopigayo.co.id\",\n  \"subject\": $json.body.subject || \"Tagihan PO-2026-1045 — INV-8821\",\n  \"body\": $json.body.body || \"Terlampir tagihan invoice kami.\",\n  \"channel\": \"n8n_webhook\",\n  \"sample_invoice_filename\": $json.body.sample_invoice_filename || null\n} }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "node-call-veriops",
+      "name": "Call VeriOps LangGraph AI API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-auto",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "COMPLETED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-auto",
+      "name": "Policy Gate: Auto Completed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "n8n_action",
+              "value": "AUTO_DISPATCHED_TO_ACCOUNTING_AND_EMAIL",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "run_id",
+              "value": "={{ $json.run_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "decision",
+              "value": "={{ $json.decision }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "reply_preview",
+              "value": "={{ $json.draft_response }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-auto-action",
+      "name": "Auto Branch (Plug Gmail / Sheets Here)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1000, 180]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "h1",
+              "name": "n8n_action",
+              "value": "={{ $json.status === 'BLOCKED_GUARDRAIL' ? 'SECURITY_INCIDENT_LOGGED' : 'HITL_TELEGRAM_ALERT_QUEUED' }}",
+              "type": "string"
+            },
+            {
+              "id": "h2",
+              "name": "run_id",
+              "value": "={{ $json.run_id }}",
+              "type": "string"
+            },
+            {
+              "id": "h3",
+              "name": "status",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "h4",
+              "name": "dashboard_review_url",
+              "value": "=http://localhost:3000/?run={{ $json.run_id }}",
+              "type": "string"
+            },
+            {
+              "id": "h5",
+              "name": "alert_message",
+              "value": "=⚠️ [{{ $json.run_id }}] Status: {{ $json.status }} | Route: {{ $json.route }} | Overcharge: Rp {{ $json.audit_result?.overcharge_idr || 0 }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-hitl-alert",
+      "name": "HITL / Guardrail Branch (Plug Telegram Here)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1000, 420]
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "node-respond",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1280, 300]
+    },
+    {
+      "parameters": {
+        "content": "## VeriOps AI — n8n Intake Workflow\n1. Trigger via POST `http://localhost:5678/webhook-test/veriops-intake` (atau ganti node Webhook dengan Gmail / Telegram Trigger).\n2. Node HTTP Request memanggil FastAPI LangGraph di `http://host.docker.internal:8000/api/v1/intake`.\n3. Jalur Atas: Auto-Approve / Auto-Reply -> sambungkan ke Gmail Send + Google Sheets.\n4. Jalur Bawah: HITL Pause / Guardrail -> sambungkan ke Telegram Bot untuk notifikasi Manajer Finance.",
+        "height": 220,
+        "width": 520
+      },
+      "id": "node-sticky-1",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 40]
+    }
+  ],
+  "connections": {
+    "Webhook Intake (Email / Form / Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Call VeriOps LangGraph AI API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call VeriOps LangGraph AI API": {
+      "main": [
+        [
+          {
+            "node": "Policy Gate: Auto Completed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Policy Gate: Auto Completed?": {
+      "main": [
+        [
+          {
+            "node": "Auto Branch (Plug Gmail / Sheets Here)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HITL / Guardrail Branch (Plug Telegram Here)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Branch (Plug Gmail / Sheets Here)": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HITL / Guardrail Branch (Plug Telegram Here)": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

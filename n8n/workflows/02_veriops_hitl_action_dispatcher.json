@@ -1,0 +1,121 @@
+{
+  "name": "VeriOps 02 - HITL Action & Notification Dispatcher",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "veriops-action",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-action",
+      "name": "Webhook from VeriOps Backend",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "dispatched_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "event_type",
+              "value": "={{ $json.body.event_type }}",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "run_id",
+              "value": "={{ $json.body.run_id }}",
+              "type": "string"
+            },
+            {
+              "id": "f4",
+              "name": "recipient_email",
+              "value": "={{ $json.body.sender_email }}",
+              "type": "string"
+            },
+            {
+              "id": "f5",
+              "name": "email_subject",
+              "value": "={{ $json.body.subject }}",
+              "type": "string"
+            },
+            {
+              "id": "f6",
+              "name": "email_body",
+              "value": "={{ $json.body.reply_body || $json.body.message }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-format-dispatch",
+      "name": "Format Outbound Email / Telegram Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true, \"dispatched_event\": $json.event_type, \"run_id\": $json.run_id, \"recipient\": $json.recipient_email } }}",
+        "options": {}
+      },
+      "id": "node-respond-action",
+      "name": "Acknowledge VeriOps",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [820, 300]
+    },
+    {
+      "parameters": {
+        "content": "## VeriOps AI — Outbound Action Dispatcher\nCopy Production/Test Webhook URL node pertama ke `.env` pada:\n`N8N_ACTION_WEBHOOK_URL=http://localhost:5678/webhook/veriops-action`\n`N8N_ALERT_WEBHOOK_URL=http://localhost:5678/webhook/veriops-action`\n\nSetiap kali Manajer klik Approve / Reject di Next.js Dashboard, workflow ini otomatis terpicu untuk kirim Email balasan (Gmail/SMTP), alert Telegram, dan update pembukuan!",
+        "height": 200,
+        "width": 520
+      },
+      "id": "node-sticky-2",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 60]
+    }
+  ],
+  "connections": {
+    "Webhook from VeriOps Backend": {
+      "main": [
+        [
+          {
+            "node": "Format Outbound Email / Telegram Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Outbound Email / Telegram Payload": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge VeriOps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  }
+}

@@ -1,0 +1,28 @@
+# Environment & secrets
+.env
+.env.local
+backend/.env
+frontend/.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/tsconfig.tsbuildinfo
+
+# Uploaded runtime files & logs
+data/uploads/*
+!data/uploads/.gitkeep
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
