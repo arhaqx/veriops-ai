@@ -1,0 +1,16 @@
+# Exclude secrets, git, local envs, and frontend from backend Docker build context
+.git
+.gitignore
+.env
+.env.local
+backend/.env
+backend/.venv
+backend/.pytest_cache
+backend/__pycache__
+**/__pycache__
+**/*.pyc
+frontend
+n8n
+data/uploads/*
+!data/uploads/.gitkeep
+*.log

@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: veriops-ai-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_FALLBACK_MODELS
+        value: gemini-3.8-flash,gemini-3.5-flash
+      - key: GEMINI_EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: AUTO_APPROVE_MAX_IDR
+        value: "5000000"
+      - key: TAX_RATE_PERCENT
+        value: "11"
+      - key: CORS_ORIGINS
+        value: http://localhost:3000,https://arhaq.dev
+      - key: DEMO_RATE_LIMIT_PER_10M
+        value: "25"

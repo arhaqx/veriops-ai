@@ -93,6 +93,7 @@ export default function VeriOpsWorkspace() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [selectedRun, setSelectedRun] = useState<AgentRunDetail | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [triggeringId, setTriggeringId] = useState<string | null>(null);
   const [backendError, setBackendError] = useState<string | null>(null);
@@ -145,8 +146,10 @@ export default function VeriOpsWorkspace() {
       setBackendError(
         err instanceof Error
           ? err.message
-          : "Tidak dapat terhubung ke FastAPI di http://localhost:8000"
+          : "Tidak dapat terhubung ke server backend"
       );
+    } finally {
+      setInitialLoading(false);
     }
   }, [loadRunDetail]);
 
@@ -505,6 +508,12 @@ export default function VeriOpsWorkspace() {
               {TAB_TITLES[activeTab].subtitle}
             </p>
           </div>
+
+          {initialLoading && !health ? (
+            <div className="mt-4 rounded-lg border border-[var(--hairline-strong)] bg-[var(--surface-card)] px-4 py-3 text-[13px] text-[var(--text-secondary)]">
+              Menghubungkan ke server VeriOps (pada cloud free tier, wake-up pertama dapat memakan 20–40 detik)
+            </div>
+          ) : null}
 
           {backendError ? (
             <div className="mt-4 rounded-lg border border-[rgba(229,72,77,0.3)] bg-[rgba(229,72,77,0.08)] px-4 py-3 text-[13px] text-[var(--semantic-negative)]">

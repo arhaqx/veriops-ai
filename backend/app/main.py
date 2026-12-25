@@ -2,11 +2,14 @@
 
 import json
 import shutil
+import threading
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -14,15 +17,95 @@ from pydantic import BaseModel, Field
 from app.agents.graph import execute_veriops_run, resume_hitl_run
 from app.config import settings
 from app.db.database import db_cursor, init_db
+from app.db.generate_pdfs import generate_all_pdfs
+from app.db.seed import seed_relational_data
 from app.mcp_server.tools import get_policy_config
-from app.rag.ingest import ingest_pdf
+from app.rag.ingest import ingest_pdf, ingest_seed_docs
 from app.rag.retriever import hybrid_search
+
+
+# Lightweight sliding-window rate limiter to protect Gemini quota on public cloud demos
+_RATE_WINDOW_SEC = 600
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _enforce_rate_limit(request: Request) -> None:
+    limit = settings.demo_rate_limit_per_10m
+    if limit <= 0:
+        return
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client_ip = forwarded or (request.client.host if request.client else "unknown")
+    if client_ip in ("127.0.0.1", "::1", "localhost", "testclient"):
+        return
+    now = time.monotonic()
+    bucket = _rate_buckets[client_ip]
+    while bucket and now - bucket[0] > _RATE_WINDOW_SEC:
+        bucket.popleft()
+    if len(bucket) >= limit:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Batas demo publik tercapai ({limit} request per 10 menit). Silakan coba lagi sebentar.",
+        )
+    bucket.append(now)
+
+
+def _bootstrap_cloud_demo() -> None:
+    """Auto-seed fresh cloud databases (Neon/Supabase) without requiring manual SSH."""
+    try:
+        if not (settings.sample_invoices_dir / "INV-8821_overcharge.pdf").exists():
+            generate_all_pdfs()
+
+        with db_cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS cnt FROM vendors;")
+            vendor_cnt = int(cur.fetchone()["cnt"])
+            cur.execute("SELECT COUNT(*) AS cnt FROM knowledge_chunks;")
+            chunk_cnt = int(cur.fetchone()["cnt"])
+            cur.execute("SELECT COUNT(*) AS cnt FROM agent_runs;")
+            run_cnt = int(cur.fetchone()["cnt"])
+
+        if vendor_cnt == 0:
+            print("[Bootstrap] Empty vendors table detected -> seeding PT Nusantara Roastery dataset...")
+            seed_relational_data()
+
+        if chunk_cnt == 0:
+            print("[Bootstrap] Empty knowledge_chunks detected -> indexing contracts & SOP PDFs...")
+            ingest_seed_docs()
+
+        if run_cnt == 0:
+            print("[Bootstrap] Empty agent_runs detected -> running 2 initial showcase cases...")
+            for sample_file, email, subject, body in [
+                (
+                    "INV-8810_auto_approve.pdf",
+                    "finance@kemasanjaya.id",
+                    "Tagihan PO-2026-1040 — INV-8810",
+                    "Terlampir faktur rutin INV-8810 sesuai GRN-2026-1040.",
+                ),
+                (
+                    "INV-8821_overcharge.pdf",
+                    "billing@kopigayo.co.id",
+                    "Tagihan PO-2026-1045 — INV-8821",
+                    "Terlampir tagihan INV-8821 untuk pengiriman Arabica Gayo & Kemasan.",
+                ),
+            ]:
+                p = settings.sample_invoices_dir / sample_file
+                if p.exists():
+                    execute_veriops_run(
+                        sender_email=email,
+                        subject=subject,
+                        body=body,
+                        attachment_path=str(p),
+                        channel="email",
+                    )
+            print("[Bootstrap] Initial showcase runs ready.")
+    except Exception as exc:
+        print(f"[Bootstrap] Auto-seed warning: {exc}")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     try:
         init_db()
+        threading.Thread(target=_bootstrap_cloud_demo, daemon=True).start()
     except Exception as exc:
         print(f"[Startup] DB init warning: {exc}")
     yield
@@ -42,6 +125,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=settings.cors_origin_regex or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -190,6 +274,16 @@ SAMPLE_SCENARIOS = [
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+@app.get("/")
+def root_info() -> dict[str, str]:
+    return {
+        "service": "VeriOps AI Backend",
+        "status": "running",
+        "docs": "/docs",
+        "health": "/api/v1/health",
+    }
+
+
 @app.get("/api/v1/health")
 def health_check() -> dict[str, Any]:
     db_ok = False
@@ -218,8 +312,9 @@ def list_sample_scenarios() -> dict[str, Any]:
 
 
 @app.post("/api/v1/intake")
-def intake_webhook(req: IntakeRequest) -> dict[str, Any]:
+def intake_webhook(req: IntakeRequest, request: Request) -> dict[str, Any]:
     """Primary JSON intake endpoint for n8n Webhook / HTTP Request nodes & Demo Simulator."""
+    _enforce_rate_limit(request)
     attachment_path: str | None = None
     if req.sample_invoice_filename:
         candidate = settings.sample_invoices_dir / Path(req.sample_invoice_filename).name
@@ -240,6 +335,7 @@ def intake_webhook(req: IntakeRequest) -> dict[str, Any]:
 
 @app.post("/api/v1/intake/upload")
 async def intake_multipart_upload(
+    request: Request,
     sender_email: str = Form(...),
     subject: str = Form("Invoice Upload"),
     body: str = Form(""),
@@ -247,6 +343,7 @@ async def intake_multipart_upload(
     file: UploadFile | None = File(default=None),
 ) -> dict[str, Any]:
     """Upload a real PDF invoice directly from Dashboard or n8n binary form-data."""
+    _enforce_rate_limit(request)
     attachment_path: str | None = None
     if file is not None and file.filename:
         safe_name = Path(file.filename).name
@@ -381,10 +478,12 @@ def list_knowledge_docs() -> dict[str, Any]:
 
 @app.post("/api/v1/knowledge/upload")
 async def upload_knowledge_pdf(
+    request: Request,
     doc_type: str = Form("SOP"),
     vendor_id: str | None = Form(default=None),
     file: UploadFile = File(...),
 ) -> dict[str, Any]:
+    _enforce_rate_limit(request)
     safe_name = Path(file.filename or "uploaded_doc.pdf").name
     dest = settings.uploads_dir / safe_name
     with dest.open("wb") as buf:
@@ -435,7 +534,8 @@ def get_latest_eval() -> dict[str, Any]:
 
 
 @app.post("/api/v1/eval/run")
-def trigger_eval_suite() -> dict[str, Any]:
+def trigger_eval_suite(request: Request) -> dict[str, Any]:
+    _enforce_rate_limit(request)
     from eval.run_eval import run_evaluation_suite
 
     report = run_evaluation_suite()

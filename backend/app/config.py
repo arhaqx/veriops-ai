@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     backend_host: str = "0.0.0.0"
     backend_port: int = 8000
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    cors_origin_regex: str = r"https://.*\.vercel\.app"
+    demo_rate_limit_per_10m: int = 25
 
     @property
     def data_dir(self) -> Path:

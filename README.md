@@ -145,3 +145,19 @@ uv run pytest -v
 uv run python -m eval.run_eval
 uv run python -m app.mcp_server.server
 ```
+
+---
+
+## Live Cloud Deployment (100% Free Stack: Neon + Render + Vercel)
+
+1. **PostgreSQL + `pgvector` ([Neon](https://neon.tech)):**
+   - Create a free project (`Singapore` region) and copy the `postgresql://...?sslmode=require` connection string.
+2. **FastAPI Backend ([Render](https://render.com) via [Dockerfile](Dockerfile) & [render.yaml](render.yaml)):**
+   - Connect `arhaqx/veriops-ai` as a **Web Service (Docker)** or Blueprint (`render.yaml`).
+   - Set environment variables: `DATABASE_URL` (from Neon) and `GEMINI_API_KEY`.
+   - On first boot, the backend automatically initializes `pgvector`, seeds PT Nusantara Roastery ERP records, indexes the contract/SOP PDFs, and runs 2 showcase invoices (`INV-8810` & `INV-8821`) so recruiters immediately see live data.
+3. **Next.js Frontend ([Vercel](https://vercel.com)):**
+   - Import `arhaqx/veriops-ai`, set **Root Directory** to `frontend`.
+   - Set environment variable `NEXT_PUBLIC_API_URL` to your Render HTTPS URL (e.g. `https://veriops-ai-backend.onrender.com`).
+   - `CORS_ORIGIN_REGEX=https://.*\.vercel\.app` is pre-enabled in the backend.
+
